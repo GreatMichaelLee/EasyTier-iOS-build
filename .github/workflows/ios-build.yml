@@ -97,6 +97,7 @@ jobs:
             HASH=$(git rev-parse --short=8 HEAD)
             SUFFIX=D; [ "$IS_RELEASE" = true ] && SUFFIX=
             BUILD_VERSION="${DATE}-${HASH}-Build ${BUILD_NUM_PADDED}${SUFFIX}"
+            SYSTEM_BUILD_NUMBER="$((10#$BUILD_NUM))"
             FILE_VERSION="${BUILD_VERSION// /}"
             IPA_NAME="easytier-iphone-${FILE_VERSION}.ipa"
             echo "version: ${BUILD_VERSION}"
@@ -120,11 +121,19 @@ jobs:
               -project EasyTier.xcodeproj -scheme "$SCHEME" -configuration "$BUILD_CONFIGURATION" \
               -destination "generic/platform=iOS" -archivePath "$ARCHIVE_PATH" \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO AD_HOC_CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_VERSION"
+              CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$SYSTEM_BUILD_NUMBER"
 
             PKG="$RUNNER_TEMP/package"; OUT="$RUNNER_TEMP/export"
             mkdir -p "$PKG/Payload" "$OUT"
             cp -R "$ARCHIVE_PATH/Products/Applications/EasyTier.app" "$PKG/Payload/EasyTier.app"
+            # Installation metadata is numeric. Preserve the full source/build
+            # identity in a dedicated display key in the app and both extensions.
+            for PLIST in "$PKG/Payload/EasyTier.app/Info.plist" "$PKG/Payload/EasyTier.app"/PlugIns/*.appex/Info.plist; do
+              [ -f "$PLIST" ] || continue
+              /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $SYSTEM_BUILD_NUMBER" "$PLIST"
+              /usr/libexec/PlistBuddy -c "Delete :EasyTierBuildVersion" "$PLIST" 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :EasyTierBuildVersion string $BUILD_VERSION" "$PLIST"
+            done
             (cd "$PKG" && /usr/bin/zip -qry "$OUT/$IPA_NAME" Payload)
             (cd "$OUT" && shasum -a 256 "$IPA_NAME" > "$IPA_NAME.sha256")
           ) > "$LOG" 2>&1
