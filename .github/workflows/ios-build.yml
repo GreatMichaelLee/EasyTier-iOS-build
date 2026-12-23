@@ -172,7 +172,12 @@ jobs:
   tests:
     if: ${{ inputs.build_only != 'true' && inputs.dns_only != 'true' }}
     runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 90
+    # A cold Intel build can consume the original 90 minutes before the
+    # sanitizer repetitions and encrypted diagnostics are collected.
+    timeout-minutes: 150
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Check out the source (private)
         uses: actions/checkout@v4
