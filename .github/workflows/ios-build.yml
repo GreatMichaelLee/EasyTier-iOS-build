@@ -10,6 +10,11 @@ name: EasyTier iOS
 on:
   workflow_dispatch:
     inputs:
+      intel:
+        description: "Use a standard Intel host if Apple Silicon runners are unavailable"
+        type: boolean
+        required: false
+        default: false
       ref:
         description: commit of the private source repository to build
         required: true
@@ -54,7 +59,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios
+  group: ios-${{ inputs.intel && 'intel' || 'arm64' }}-${{ inputs.dns_only == 'true' && 'dns' || 'app' }}
   cancel-in-progress: false
 
 env:
@@ -67,7 +72,7 @@ env:
 jobs:
   ipa:
     if: ${{ inputs.tests_only != 'true' && inputs.dns_only != 'true' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - name: Check out the source (private)
@@ -166,7 +171,7 @@ jobs:
 
   tests:
     if: ${{ inputs.build_only != 'true' && inputs.dns_only != 'true' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - name: Check out the source (private)
@@ -202,7 +207,9 @@ jobs:
             export CARGO_NET_GIT_FETCH_WITH_CLI=true
 
             sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
-            rustup target add aarch64-apple-ios-sim
+            SIM_TARGET=aarch64-apple-ios-sim
+            if [ "$(uname -m)" = x86_64 ]; then SIM_TARGET=x86_64-apple-ios; fi
+            rustup target add "$SIM_TARGET"
             command -v protoc >/dev/null 2>&1 || brew install protobuf
 
             UDID=$(xcrun simctl list devices available -j | python3 -c "
@@ -215,6 +222,7 @@ jobs:
             xcrun simctl boot "$UDID" || true
 
             # bindgen (kcp-sys) cannot parse the Rust triple "aarch64-apple-ios-sim"; hand clang the real one
+            export BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_ios="--target=x86_64-apple-ios16.0-simulator --sysroot=$(xcrun --sdk iphonesimulator --show-sdk-path)"
             export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios16.0-simulator --sysroot=$(xcrun --sdk iphonesimulator --show-sdk-path)"
             DD="$RUNNER_TEMP/dd"
             TEST_COMMAND=(xcodebuild test)
@@ -384,7 +392,7 @@ jobs:
 
   ios-dns:
     if: ${{ inputs.dns_only == 'true' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
@@ -408,9 +416,14 @@ jobs:
             set -euo pipefail
             sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
             rustup default 1.95
-            rustup target add aarch64-apple-ios-sim
+            SIM_TARGET=aarch64-apple-ios-sim
+            if [ "$(uname -m)" = x86_64 ]; then SIM_TARGET=x86_64-apple-ios; fi
+            rustup target add "$SIM_TARGET"
             command -v protoc >/dev/null 2>&1 || brew install protobuf
-            python3 harness/ci_scripts/dns-regression/run.py --core "$GITHUB_WORKSPACE/core" --out "$RUNNER_TEMP/dns" --target aarch64-apple-ios-sim --runner iossim
+            if [ "$SIM_TARGET" = x86_64-apple-ios ]; then
+              export CARGO_TARGET_X86_64_APPLE_IOS_LINKER="$(xcrun --sdk iphonesimulator --find clang)"
+            fi
+            python3 harness/ci_scripts/dns-regression/run.py --core "$GITHUB_WORKSPACE/core" --out "$RUNNER_TEMP/dns" --target "$SIM_TARGET" --runner iossim
           ) > "$RUNNER_TEMP/dns-run.log" 2>&1
           DNS_RC=$?
           echo "rc=$DNS_RC" >> "$RUNNER_TEMP/dns-run.log"
