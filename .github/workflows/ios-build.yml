@@ -224,7 +224,7 @@ jobs:
           print(c[-1]['udid'] if c else '')")
             echo "simulator: $UDID"
             [ -n "$UDID" ] || { echo "no iPhone simulator"; exit 3; }
-            xcrun simctl boot "$UDID" || true
+            # Let Xcode boot the simulator after compilation on memory-limited hosts.
 
             # bindgen (kcp-sys) cannot parse the Rust triple "aarch64-apple-ios-sim"; hand clang the real one
             export BINDGEN_EXTRA_CLANG_ARGS_x86_64_apple_ios="--target=x86_64-apple-ios16.0-simulator --sysroot=$(xcrun --sdk iphonesimulator --show-sdk-path)"
@@ -246,6 +246,7 @@ jobs:
             "${TEST_COMMAND[@]}" -project EasyTier.xcodeproj -scheme "$SCHEME" \
               -destination "id=$UDID" -derivedDataPath "$DD" \
               -resultBundlePath "$OUTDIR/tests.xcresult" \
+              -jobs 2 CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
               DEVELOPMENT_TEAM="$TEAM_ID"
             XCODE_TEST_RC=$?
@@ -281,6 +282,7 @@ jobs:
               -only-testing:EasyTierTests/NetworkEditingControllerTests/testUsingEditedProfileKeepsSameSessionAndAppliesLaterEdits \
               -only-testing:EasyTierTests/ProfileSessionTeardownTests \
               -test-iterations 5 -enableAddressSanitizer YES \
+              -jobs 2 CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 \
               CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
               DEVELOPMENT_TEAM="$TEAM_ID"
             ASAN_RC=$?
